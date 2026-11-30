@@ -13,6 +13,7 @@ import {
   SettingsSection,
 } from "@bb/shared-ui/settings-section";
 import { ProviderIcon } from "@/components/plugin/ProviderIcon";
+import { useHosts, usePrimaryHost } from "@/hooks/queries/host-queries";
 import {
   useSystemProviderCatalog,
   useSystemProviders,
@@ -43,19 +44,25 @@ export function connectedAccountRows(
     });
 }
 
-export function connectedAccountDetail(state: SystemProviderState): string {
+export function connectedAccountIdentity(state: SystemProviderState): string {
+  return [state.accountEmail, state.planLabel]
+    .filter((part): part is string => part !== null && part !== "")
+    .join(" · ");
+}
+
+export function connectedAccountDetail(
+  state: SystemProviderState,
+): string | null {
   if (state.status === "ready") {
-    const identity = [state.accountEmail, state.planLabel]
-      .filter((part): part is string => part !== null && part !== "")
-      .join(" · ");
-    return identity === "" ? "Signed in" : identity;
+    const identity = connectedAccountIdentity(state);
+    return identity === "" ? null : identity;
   }
   if (state.status === "expired") {
     return state.accountEmail === null || state.accountEmail === ""
       ? "Session expired"
       : `${state.accountEmail} · Session expired`;
   }
-  if (state.status === "unauthenticated") return "Signed out";
+  if (state.status === "unauthenticated") return null;
   if (state.status === "unsupported_version") {
     return state.statusMessage ?? "Update needed";
   }
@@ -65,7 +72,7 @@ export function connectedAccountDetail(state: SystemProviderState): string {
 export function connectedAccountBadge(state: SystemProviderState): string {
   switch (state.status) {
     case "ready":
-      return "Connected";
+      return connectedAccountIdentity(state) === "" ? "Ready" : "Connected";
     case "expired":
       return "Expired";
     case "unauthenticated":
@@ -120,9 +127,14 @@ function AccountRow({
       </span>
       <div className="min-w-0 flex-1">
         <div className="truncate font-medium">{state.displayName}</div>
-        <div className="truncate text-xs text-muted-foreground" title={detail}>
-          {detail}
-        </div>
+        {detail === null ? null : (
+          <div
+            className="truncate text-xs text-muted-foreground"
+            title={detail}
+          >
+            {detail}
+          </div>
+        )}
       </div>
       <SettingsBadge>{connectedAccountBadge(state)}</SettingsBadge>
     </SettingsRow>
@@ -130,17 +142,33 @@ function AccountRow({
 }
 
 export function ConnectedAccountsSettingsSection() {
-  const statesQuery = useSystemProviderStates({ poll: false });
+  const hostsQuery = useHosts();
+  const primaryHost = usePrimaryHost();
+  const statesQuery = useSystemProviderStates({
+    enabled: primaryHost !== null,
+    poll: false,
+    ...(primaryHost === null ? {} : { hostId: primaryHost.id }),
+  });
   const providersQuery = useSystemProviders();
   const catalogQuery = useSystemProviderCatalog();
   const providers = providersQuery.data ?? [];
   const catalog = catalogQuery.data ?? [];
   const states = statesQuery.data?.providers;
   const rows = states === undefined ? null : connectedAccountRows(states);
+  const noHost = hostsQuery.isSuccess && primaryHost === null;
 
   let body;
-  if (rows === null && statesQuery.isPending) {
+  if (
+    hostsQuery.isPending ||
+    (primaryHost !== null && rows === null && statesQuery.isPending)
+  ) {
     body = <p className="text-sm text-muted-foreground">Loading accounts…</p>;
+  } else if (noHost) {
+    body = (
+      <p className="text-sm text-muted-foreground">
+        No machine is connected, so agent accounts can't be checked.
+      </p>
+    );
   } else if (rows === null) {
     body = (
       <p className="text-sm text-muted-foreground">
@@ -171,13 +199,17 @@ export function ConnectedAccountsSettingsSection() {
   return (
     <SettingsSection
       title="Connected accounts"
-      description="Cursor, Claude, Codex, and the other agents signed in on this machine. Installed agents that are signed out are listed too."
+      description={
+        primaryHost === null
+          ? "Cursor, Claude, Codex, and the other agents signed in on the machine that runs them. Installed agents that are signed out are listed too."
+          : `Cursor, Claude, Codex, and the other agents signed in on ${primaryHost.name}. Installed agents that are signed out are listed too.`
+      }
       action={
         <Button
           type="button"
           variant="outline"
           size="sm"
-          disabled={statesQuery.isFetching}
+          disabled={primaryHost === null || statesQuery.isFetching}
           aria-label="Refresh connected accounts"
           onClick={() => {
             void statesQuery.refetch();

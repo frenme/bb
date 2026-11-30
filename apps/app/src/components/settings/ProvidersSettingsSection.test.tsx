@@ -29,6 +29,11 @@ const mocks = vi.hoisted(() => ({
   setEnabled: vi.fn(),
 }));
 
+vi.mock("@/hooks/queries/host-queries", () => ({
+  useHosts: () => ({ isPending: false, isSuccess: true, data: [] }),
+  usePrimaryHost: () => ({ id: "host_local", name: "This Mac" }),
+}));
+
 vi.mock("@/hooks/queries/system-queries", () => ({
   useSystemProviders: () => ({ data: mocks.providers, isPending: false }),
   useSystemProviderCatalog: () => ({ data: mocks.catalog, isPending: false }),

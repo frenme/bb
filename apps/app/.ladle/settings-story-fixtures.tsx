@@ -368,7 +368,10 @@ function createSettingsStoryQueryClient(hosts: Host[] = SETTINGS_STORY_HOSTS) {
   queryClient.setQueryData(systemConfigQueryKey(), systemConfig);
   queryClient.setQueryData(systemProvidersQueryKey(), systemProviders);
   queryClient.setQueryData(
-    systemProviderStatesQueryKey({ environmentId: null, hostId: null }),
+    systemProviderStatesQueryKey({
+      environmentId: null,
+      hostId: HOST_IDS.local,
+    }),
     systemProviderStates,
   );
   queryClient.setQueryData(systemVersionQueryKey(), systemVersion);

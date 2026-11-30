@@ -16,7 +16,21 @@ const mocks = vi.hoisted(() => ({
   pending: false,
   error: false,
   fetching: false,
+  hostsPending: false,
+  host: { id: "host_local", name: "This Mac" } as {
+    id: string;
+    name: string;
+  } | null,
   refetch: vi.fn(),
+}));
+
+vi.mock("@/hooks/queries/host-queries", () => ({
+  useHosts: () => ({
+    isPending: mocks.hostsPending,
+    isSuccess: !mocks.hostsPending,
+    data: mocks.hostsPending ? undefined : [],
+  }),
+  usePrimaryHost: () => mocks.host,
 }));
 
 vi.mock("@/hooks/queries/system-queries", () => ({
@@ -62,6 +76,8 @@ afterEach(() => {
   mocks.pending = false;
   mocks.error = false;
   mocks.fetching = false;
+  mocks.hostsPending = false;
+  mocks.host = { id: "host_local", name: "This Mac" };
   mocks.refetch.mockClear();
 });
 
@@ -119,6 +135,7 @@ describe("ConnectedAccountsSettingsSection", () => {
       "grace@example.com · Session expired",
     );
     expect(section?.textContent).toContain("Signed out");
+    expect(section?.textContent).toContain("This Mac");
     expect(section?.textContent).not.toContain("opencode");
     expect(
       section?.querySelector('[data-provider-logo="/cursor.svg"]'),
@@ -131,6 +148,33 @@ describe("ConnectedAccountsSettingsSection", () => {
       screen.getByRole("button", { name: "Refresh connected accounts" }),
     );
     expect(mocks.refetch).toHaveBeenCalledOnce();
+  });
+
+  it("labels a ready agent without an account as Ready", () => {
+    mocks.states = [state("pi", "Pi", "ready")];
+    render(<ConnectedAccountsSettingsSection />);
+    expect(screen.getByText("Ready")).toBeTruthy();
+    expect(screen.queryByText("Signed in")).toBeNull();
+    expect(screen.queryByText("Connected")).toBeNull();
+  });
+
+  it("says when no machine is connected", () => {
+    mocks.host = null;
+    mocks.states = [
+      state("acp-cursor", "Cursor", "ready", { email: "ada@example.com" }),
+    ];
+    render(<ConnectedAccountsSettingsSection />);
+    expect(
+      screen.getByText(
+        "No machine is connected, so agent accounts can't be checked.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("ada@example.com")).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Refresh connected accounts" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
   });
 
   it("says when no agent is installed", () => {
