@@ -4,6 +4,7 @@ import { PERSONAL_PROJECT_ID, type Host, type ProviderInfo } from "@bb/domain";
 import type {
   SidebarBootstrapResponse,
   SystemAiServicesResponse,
+  SystemProviderState,
   SystemVersionResponse,
 } from "@bb/server-contract";
 import type { ProviderCliStatusResponse } from "@bb/host-daemon-contract";
@@ -17,6 +18,7 @@ import {
   sidebarNavigationQueryKey,
   systemAiServicesQueryKey,
   systemConfigQueryKey,
+  systemProviderStatesQueryKey,
   systemProvidersQueryKey,
   systemVersionQueryKey,
 } from "../src/hooks/queries/query-keys";
@@ -260,6 +262,44 @@ const systemProviders = [
   }),
 ] satisfies ProviderInfo[];
 
+function storyProviderState(
+  providerId: string,
+  displayName: string,
+  status: SystemProviderState["status"],
+  account: { email?: string; plan?: string } = {},
+): SystemProviderState {
+  return {
+    providerId,
+    displayName,
+    status,
+    statusMessage: null,
+    accountEmail: account.email ?? null,
+    planLabel: account.plan ?? null,
+    installedVersion: null,
+    minimumSupportedVersion: null,
+    canInstall: true,
+    canUpdate: false,
+    loginCommand: null,
+    localLoginCommand: null,
+    internal_DO_NOT_USE_guidedSignIn: false,
+    internal_DO_NOT_USE_setupGuidePlanLabel: null,
+  };
+}
+
+const systemProviderStates = {
+  providers: [
+    storyProviderState("acp-cursor", "Cursor", "ready", {
+      email: "ada@example.com",
+      plan: "Pro",
+    }),
+    storyProviderState("claude-code", "Claude Code", "ready", {
+      email: "grace@example.com",
+      plan: "Max",
+    }),
+    storyProviderState("codex", "Codex", "unauthenticated"),
+  ],
+};
+
 const settingsUpdateMachine = {
   host: SETTINGS_STORY_PRIMARY_HOST,
   isPrimary: true,
@@ -327,6 +367,10 @@ function createSettingsStoryQueryClient(hosts: Host[] = SETTINGS_STORY_HOSTS) {
   queryClient.setQueryData(hostsQueryKey(true), hosts);
   queryClient.setQueryData(systemConfigQueryKey(), systemConfig);
   queryClient.setQueryData(systemProvidersQueryKey(), systemProviders);
+  queryClient.setQueryData(
+    systemProviderStatesQueryKey({ environmentId: null, hostId: null }),
+    systemProviderStates,
+  );
   queryClient.setQueryData(systemVersionQueryKey(), systemVersion);
   queryClient.setQueryData(sidebarNavigationQueryKey(), sidebarNavigation);
   queryClient.setQueryData(pluginMarketplacesQueryKey(), []);

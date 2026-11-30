@@ -10,7 +10,10 @@ import {
 import { MemoryRouter } from "react-router-dom";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { SystemProviderCatalogEntry } from "@bb/server-contract";
+import type {
+  SystemProviderCatalogEntry,
+  SystemProviderState,
+} from "@bb/server-contract";
 import type { ProviderInfo } from "@bb/domain";
 import { defaultAppSettings } from "@bb/domain";
 import { makeProviderInfo } from "@bb/test-helpers/domain-fixtures";
@@ -22,12 +25,20 @@ import {
 const mocks = vi.hoisted(() => ({
   providers: [] as ProviderInfo[],
   catalog: [] as SystemProviderCatalogEntry[],
+  providerStates: [] as SystemProviderState[],
   setEnabled: vi.fn(),
 }));
 
 vi.mock("@/hooks/queries/system-queries", () => ({
   useSystemProviders: () => ({ data: mocks.providers, isPending: false }),
   useSystemProviderCatalog: () => ({ data: mocks.catalog, isPending: false }),
+  useSystemProviderStates: () => ({
+    data: { providers: mocks.providerStates },
+    isPending: false,
+    isError: false,
+    isFetching: false,
+    refetch: vi.fn(),
+  }),
 }));
 
 vi.mock("@/hooks/mutations/provider-mutations", () => ({
@@ -66,6 +77,7 @@ function provider(id: string, displayName: string): ProviderInfo {
 afterEach(() => {
   cleanup();
   mocks.catalog = [];
+  mocks.providerStates = [];
   mocks.setEnabled.mockClear();
 });
 

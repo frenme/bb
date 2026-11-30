@@ -27,6 +27,7 @@ import {
   SettingsWithControl,
 } from "@bb/shared-ui/settings-section";
 import { ProviderIcon } from "@/components/plugin/ProviderIcon";
+import { ConnectedAccountsSettingsSection } from "./ConnectedAccountsSettingsSection";
 import { useSetProviderEnabled } from "@/hooks/mutations/provider-mutations";
 import {
   useSystemProviderCatalog,
@@ -315,6 +316,7 @@ export function ProvidersSettingsSection({
 
   return (
     <>
+      <ConnectedAccountsSettingsSection />
       <SettingsSection
         title="Providers"
         description="Choose which agents you use in BB. Drag to reorder them in provider pickers."

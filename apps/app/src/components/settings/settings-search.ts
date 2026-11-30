@@ -121,8 +121,12 @@ export const SETTINGS_SEARCH_INDEX: Record<
     ],
   },
   providers: {
-    keywords: ["agents", "models"],
+    keywords: ["agents", "models", "accounts"],
     settings: [
+      {
+        title: "Connected accounts",
+        keywords: ["signed in", "login", "cursor", "claude", "codex", "email"],
+      },
       {
         title: "Allow faster service tiers",
         keywords: ["fast mode", "priority", "speed"],
