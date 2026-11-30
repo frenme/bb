@@ -30,6 +30,14 @@ const mocks = vi.hoisted(() => ({
   setEnabled: vi.fn(),
 }));
 
+vi.mock("@/lib/plugin-sdk-hooks", () => ({
+  callPluginRpc: async (
+    _fetchImpl: unknown,
+    _pluginId: string,
+    method: string,
+  ) => (method === "account.list" ? [] : null),
+}));
+
 vi.mock("@/hooks/queries/host-queries", () => ({
   useHosts: () => ({
     isPending: false,

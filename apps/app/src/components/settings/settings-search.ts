@@ -125,7 +125,16 @@ export const SETTINGS_SEARCH_INDEX: Record<
     settings: [
       {
         title: "Connected accounts",
-        keywords: ["signed in", "login", "cursor", "claude", "codex", "email"],
+        keywords: [
+          "signed in",
+          "login",
+          "cursor",
+          "claude",
+          "codex",
+          "email",
+          "add account",
+          "pool",
+        ],
       },
       {
         title: "Allow faster service tiers",

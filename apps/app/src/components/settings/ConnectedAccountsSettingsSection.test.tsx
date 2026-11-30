@@ -27,7 +27,28 @@ const mocks = vi.hoisted(() => ({
       type: "persistent",
     },
   ] as Host[],
+  catalog: [] as Array<{
+    id: string;
+    displayName: string;
+    logoUrl: string | null;
+    info: { id: string; displayName: string; logoUrl: string | null } | null;
+  }>,
   refetch: vi.fn(),
+  pool: vi.fn(
+    async (_fetchImpl: unknown, _pluginId: string, method: string) => {
+      if (method === "account.list") return [];
+      return null;
+    },
+  ),
+}));
+
+vi.mock("@/lib/plugin-sdk-hooks", () => ({
+  callPluginRpc: (
+    fetchImpl: unknown,
+    pluginId: string,
+    method: string,
+    input?: unknown,
+  ) => mocks.pool(fetchImpl, pluginId, method, input),
 }));
 
 vi.mock("@/hooks/queries/host-queries", () => ({
@@ -41,7 +62,10 @@ vi.mock("@/hooks/queries/host-queries", () => ({
 
 vi.mock("@/hooks/queries/system-queries", () => ({
   useSystemProviders: () => ({ data: mocks.providers, isPending: false }),
-  useSystemProviderCatalog: () => ({ data: [], isPending: false }),
+  useSystemProviderCatalog: () => ({
+    data: mocks.catalog,
+    isPending: false,
+  }),
   useSystemProviderStates: () => ({
     data: mocks.error ? undefined : { providers: mocks.states },
     isPending: mocks.pending,
@@ -97,7 +121,15 @@ afterEach(() => {
       type: "persistent",
     },
   ];
+  mocks.catalog = [];
   mocks.refetch.mockClear();
+  mocks.pool.mockReset();
+  mocks.pool.mockImplementation(
+    async (_fetchImpl: unknown, _pluginId: string, method: string) => {
+      if (method === "account.list") return [];
+      return null;
+    },
+  );
 });
 
 describe("connectedAccountRows", () => {
@@ -221,6 +253,8 @@ describe("ConnectedAccountsSettingsSection", () => {
     expect(
       screen.getByText("No agent accounts are connected on this machine."),
     ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "More accounts" })).toBeNull();
+    expect(screen.queryByText(/bb pool/)).toBeNull();
   });
 
   it("says when accounts are still loading", () => {
@@ -274,6 +308,85 @@ describe("ConnectedAccountsSettingsSection", () => {
     expect(screen.getByText("Machine is paused.")).toBeTruthy();
     expect(screen.queryByText("Cursor")).toBeNull();
     expect(screen.queryByText("Claude Code")).toBeNull();
+  });
+
+  it("lists an extra Claude account from the account pool", async () => {
+    mocks.catalog = [
+      {
+        id: "claude-code",
+        displayName: "Claude Code",
+        logoUrl: "/claude.svg",
+        info: {
+          id: "claude-code",
+          displayName: "Claude Code",
+          logoUrl: "/claude.svg",
+        },
+      },
+    ];
+    mocks.pool.mockImplementation(
+      async (_fetchImpl: unknown, _pluginId: string, method: string) => {
+        if (method === "account.list") {
+          return [
+            {
+              id: "22222222-2222-4222-8222-222222222222",
+              provider: "claude",
+              kind: "oauth",
+              label: "Work",
+              email: "work@example.com",
+              status: "ready",
+            },
+          ];
+        }
+        return null;
+      },
+    );
+    render(<ConnectedAccountsSettingsSection />);
+    expect(await screen.findByText("work@example.com · Work")).toBeTruthy();
+    expect(screen.getByText("Ready")).toBeTruthy();
+    expect(screen.queryByText("Connected")).toBeNull();
+    expect(
+      screen.getByText("These stay separate from the sign-in on this machine."),
+    ).toBeTruthy();
+    expect(
+      document.querySelector('[data-provider-logo="/claude.svg"]'),
+    ).not.toBeNull();
+  });
+
+  it("starts another Claude login with the account pool command", async () => {
+    mocks.pool.mockImplementation(
+      async (_fetchImpl: unknown, _pluginId: string, method: string) => {
+        if (method === "account.list") return [];
+        if (method === "login.start") {
+          return {
+            sessionId: "11111111-1111-4111-8111-111111111111",
+            authorizeUrl: "https://claude.ai/oauth/authorize",
+          };
+        }
+        return null;
+      },
+    );
+    render(<ConnectedAccountsSettingsSection />);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Add account" }), {
+      key: "Enter",
+    });
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: /Sign in to Claude/ }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Sign in to Claude" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Sign in at claude.ai, then paste the code from the final page.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/bb pool/)).toBeNull();
+    expect(mocks.pool).toHaveBeenCalledWith(
+      expect.anything(),
+      "account-pool",
+      "login.start",
+      { kind: "add", label: null, priority: 100 },
+    );
   });
 
   it("says when the account check fails", () => {

@@ -14,6 +14,10 @@ import {
   SettingsSection,
 } from "@bb/shared-ui/settings-section";
 import { ProviderIcon } from "@/components/plugin/ProviderIcon";
+import {
+  ConnectedAccountPool,
+  ConnectedAccountPoolRows,
+} from "./ConnectedAccountPool";
 import { useHosts } from "@/hooks/queries/host-queries";
 import {
   useSystemProviderCatalog,
@@ -336,28 +340,38 @@ export function ConnectedAccountsSettingsSection() {
   }
 
   return (
-    <SettingsSection
-      title="Connected accounts"
-      description={description}
-      action={
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={
-            onlineRefreshes.length === 0 ||
-            onlineRefreshes.some((refresh) => refresh.fetching)
+    <ConnectedAccountPool>
+      {(addAccount) => (
+        <SettingsSection
+          title="Connected accounts"
+          description={description}
+          action={
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={
+                  onlineRefreshes.length === 0 ||
+                  onlineRefreshes.some((refresh) => refresh.fetching)
+                }
+                aria-label="Refresh connected accounts"
+                onClick={() => {
+                  for (const refresh of onlineRefreshes) refresh.refetch();
+                }}
+              >
+                Refresh
+              </Button>
+              {addAccount}
+            </div>
           }
-          aria-label="Refresh connected accounts"
-          onClick={() => {
-            for (const refresh of onlineRefreshes) refresh.refetch();
-          }}
         >
-          Refresh
-        </Button>
-      }
-    >
-      {body}
-    </SettingsSection>
+          <div className="space-y-4">
+            {body}
+            <ConnectedAccountPoolRows />
+          </div>
+        </SettingsSection>
+      )}
+    </ConnectedAccountPool>
   );
 }
