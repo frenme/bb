@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { ProviderInfo } from "@bb/domain";
+import type { Host, ProviderInfo } from "@bb/domain";
 import type { SystemProviderState } from "@bb/server-contract";
 import { makeProviderInfo } from "@bb/test-helpers/domain-fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ConnectedAccountsSettingsSection,
   connectedAccountRows,
+  sharedAccountFailure,
 } from "./ConnectedAccountsSettingsSection";
 
 const mocks = vi.hoisted(() => ({
@@ -17,20 +18,25 @@ const mocks = vi.hoisted(() => ({
   error: false,
   fetching: false,
   hostsPending: false,
-  host: { id: "host_local", name: "This Mac" } as {
-    id: string;
-    name: string;
-  } | null,
+  hostsError: false,
+  hosts: [
+    {
+      id: "host_local",
+      name: "This Mac",
+      status: "connected",
+      type: "persistent",
+    },
+  ] as Host[],
   refetch: vi.fn(),
 }));
 
 vi.mock("@/hooks/queries/host-queries", () => ({
   useHosts: () => ({
     isPending: mocks.hostsPending,
-    isSuccess: !mocks.hostsPending,
-    data: mocks.hostsPending ? undefined : [],
+    isError: mocks.hostsError,
+    isSuccess: !mocks.hostsPending && !mocks.hostsError,
+    data: mocks.hostsPending || mocks.hostsError ? undefined : mocks.hosts,
   }),
-  usePrimaryHost: () => mocks.host,
 }));
 
 vi.mock("@/hooks/queries/system-queries", () => ({
@@ -49,20 +55,25 @@ function state(
   providerId: string,
   displayName: string,
   status: SystemProviderState["status"],
-  account: { email?: string | null; plan?: string | null } = {},
+  account: {
+    email?: string | null;
+    loginCommand?: string | null;
+    plan?: string | null;
+    statusMessage?: string | null;
+  } = {},
 ): SystemProviderState {
   return {
     providerId,
     displayName,
     status,
-    statusMessage: null,
+    statusMessage: account.statusMessage ?? null,
     accountEmail: account.email ?? null,
     planLabel: account.plan ?? null,
     installedVersion: null,
     minimumSupportedVersion: null,
     canInstall: false,
     canUpdate: false,
-    loginCommand: null,
+    loginCommand: account.loginCommand ?? null,
     localLoginCommand: null,
     internal_DO_NOT_USE_guidedSignIn: false,
     internal_DO_NOT_USE_setupGuidePlanLabel: null,
@@ -77,7 +88,15 @@ afterEach(() => {
   mocks.error = false;
   mocks.fetching = false;
   mocks.hostsPending = false;
-  mocks.host = { id: "host_local", name: "This Mac" };
+  mocks.hostsError = false;
+  mocks.hosts = [
+    {
+      id: "host_local",
+      name: "This Mac",
+      status: "connected",
+      type: "persistent",
+    },
+  ];
   mocks.refetch.mockClear();
 });
 
@@ -87,6 +106,8 @@ describe("connectedAccountRows", () => {
       connectedAccountRows([
         state("codex", "Codex", "unauthenticated"),
         state("opencode", "opencode", "not_installed"),
+        state("echo", "Echo", "ready"),
+        state("pi", "Pi", "ready", { loginCommand: "pi" }),
         state("acp-cursor", "Cursor", "ready", {
           email: "ada@example.com",
           plan: "Pro",
@@ -95,7 +116,19 @@ describe("connectedAccountRows", () => {
           email: "grace@example.com",
         }),
       ]).map((row) => row.providerId),
-    ).toEqual(["claude-code", "acp-cursor", "codex"]);
+    ).toEqual(["claude-code", "acp-cursor", "pi", "codex"]);
+  });
+});
+
+describe("sharedAccountFailure", () => {
+  it("leaves a single unknown agent as its own row", () => {
+    expect(
+      sharedAccountFailure([
+        state("acp-cursor", "Cursor", "unknown", {
+          statusMessage: "Machine is paused.",
+        }),
+      ]),
+    ).toBeNull();
   });
 });
 
@@ -118,6 +151,7 @@ describe("ConnectedAccountsSettingsSection", () => {
       state("opencode", "opencode", "not_installed"),
       state("acp-cursor", "Cursor", "ready", {
         email: "ada@example.com",
+        loginCommand: "cursor-agent login",
         plan: "Pro",
       }),
       state("claude-code", "Claude Code", "expired", {
@@ -151,7 +185,7 @@ describe("ConnectedAccountsSettingsSection", () => {
   });
 
   it("labels a ready agent without an account as Ready", () => {
-    mocks.states = [state("pi", "Pi", "ready")];
+    mocks.states = [state("pi", "Pi", "ready", { loginCommand: "pi" })];
     render(<ConnectedAccountsSettingsSection />);
     expect(screen.getByText("Ready")).toBeTruthy();
     expect(screen.queryByText("Signed in")).toBeNull();
@@ -159,9 +193,12 @@ describe("ConnectedAccountsSettingsSection", () => {
   });
 
   it("says when no machine is connected", () => {
-    mocks.host = null;
+    mocks.hosts = [];
     mocks.states = [
-      state("acp-cursor", "Cursor", "ready", { email: "ada@example.com" }),
+      state("acp-cursor", "Cursor", "ready", {
+        email: "ada@example.com",
+        loginCommand: "cursor-agent login",
+      }),
     ];
     render(<ConnectedAccountsSettingsSection />);
     expect(
@@ -170,6 +207,7 @@ describe("ConnectedAccountsSettingsSection", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText("ada@example.com")).toBeNull();
+    expect(screen.queryByText(/each machine/)).toBeNull();
     expect(
       screen
         .getByRole("button", { name: "Refresh connected accounts" })
@@ -190,6 +228,52 @@ describe("ConnectedAccountsSettingsSection", () => {
     mocks.error = true;
     render(<ConnectedAccountsSettingsSection />);
     expect(screen.getByText("Loading accounts…")).toBeTruthy();
+  });
+
+  it("keeps an offline machine from showing another machine's accounts", () => {
+    mocks.hosts = [
+      {
+        id: "host_local",
+        name: "This Mac",
+        status: "connected",
+        type: "persistent",
+      },
+      {
+        id: "host_box",
+        name: "Build box",
+        status: "disconnected",
+        type: "persistent",
+      },
+    ];
+    mocks.states = [
+      state("acp-cursor", "Cursor", "ready", {
+        email: "ada@example.com",
+        loginCommand: "cursor-agent login",
+      }),
+    ];
+    render(<ConnectedAccountsSettingsSection />);
+    const online = screen.getByRole("group", { name: "This Mac" });
+    const offline = screen.getByRole("group", { name: "Build box" });
+    expect(online.textContent).toContain("ada@example.com");
+    expect(offline.textContent).toContain(
+      "Offline. Agent accounts can't be checked.",
+    );
+    expect(offline.textContent).not.toContain("ada@example.com");
+  });
+
+  it("shows one machine-wide failure instead of a row per agent", () => {
+    mocks.states = [
+      state("acp-cursor", "Cursor", "unknown", {
+        statusMessage: "Machine is paused.",
+      }),
+      state("claude-code", "Claude Code", "unknown", {
+        statusMessage: "Machine is paused.",
+      }),
+    ];
+    render(<ConnectedAccountsSettingsSection />);
+    expect(screen.getByText("Machine is paused.")).toBeTruthy();
+    expect(screen.queryByText("Cursor")).toBeNull();
+    expect(screen.queryByText("Claude Code")).toBeNull();
   });
 
   it("says when the account check fails", () => {

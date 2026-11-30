@@ -368,11 +368,26 @@ function createSettingsStoryQueryClient(hosts: Host[] = SETTINGS_STORY_HOSTS) {
   queryClient.setQueryData(systemConfigQueryKey(), systemConfig);
   queryClient.setQueryData(systemProvidersQueryKey(), systemProviders);
   queryClient.setQueryData(
+    systemProvidersQueryKey({ hostId: HOST_IDS.local }),
+    systemProviders,
+  );
+  queryClient.setQueryData(
+    systemProvidersQueryKey({ hostId: HOST_IDS.remote }),
+    systemProviders,
+  );
+  queryClient.setQueryData(
     systemProviderStatesQueryKey({
       environmentId: null,
       hostId: HOST_IDS.local,
     }),
     systemProviderStates,
+  );
+  queryClient.setQueryData(
+    systemProviderStatesQueryKey({
+      environmentId: null,
+      hostId: HOST_IDS.remote,
+    }),
+    { providers: [] },
   );
   queryClient.setQueryData(systemVersionQueryKey(), systemVersion);
   queryClient.setQueryData(sidebarNavigationQueryKey(), sidebarNavigation);

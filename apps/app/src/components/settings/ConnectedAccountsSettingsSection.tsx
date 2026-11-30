@@ -1,4 +1,5 @@
-import type { ProviderInfo } from "@bb/domain";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Host, ProviderInfo } from "@bb/domain";
 import type {
   SystemProviderCatalogEntry,
   SystemProviderState,
@@ -13,7 +14,7 @@ import {
   SettingsSection,
 } from "@bb/shared-ui/settings-section";
 import { ProviderIcon } from "@/components/plugin/ProviderIcon";
-import { useHosts, usePrimaryHost } from "@/hooks/queries/host-queries";
+import { useHosts } from "@/hooks/queries/host-queries";
 import {
   useSystemProviderCatalog,
   useSystemProviders,
@@ -29,11 +30,26 @@ const ACCOUNT_STATUS_RANK: Record<SystemProviderState["status"], number> = {
   not_installed: 5,
 };
 
+export function connectedAccountIdentity(state: SystemProviderState): string {
+  return [state.accountEmail, state.planLabel]
+    .filter((part): part is string => part !== null && part !== "")
+    .join(" · ");
+}
+
+export function isListedAccount(state: SystemProviderState): boolean {
+  if (state.status === "not_installed") return false;
+  return !(
+    state.status === "ready" &&
+    connectedAccountIdentity(state) === "" &&
+    state.loginCommand === null
+  );
+}
+
 export function connectedAccountRows(
   states: readonly SystemProviderState[],
 ): SystemProviderState[] {
   return states
-    .filter((state) => state.status !== "not_installed")
+    .filter(isListedAccount)
     .slice()
     .sort((left, right) => {
       const byStatus =
@@ -44,10 +60,22 @@ export function connectedAccountRows(
     });
 }
 
-export function connectedAccountIdentity(state: SystemProviderState): string {
-  return [state.accountEmail, state.planLabel]
-    .filter((part): part is string => part !== null && part !== "")
-    .join(" · ");
+export function sharedAccountFailure(
+  rows: readonly SystemProviderState[],
+): string | null {
+  const first = rows[0];
+  if (
+    rows.length < 2 ||
+    first === undefined ||
+    rows.some((row) => row.status !== "unknown")
+  ) {
+    return null;
+  }
+  const message = first.statusMessage;
+  if (!rows.every((row) => row.statusMessage === message)) return null;
+  return message === null || message === ""
+    ? "Couldn't check agent accounts."
+    : message;
 }
 
 export function connectedAccountDetail(
@@ -84,6 +112,10 @@ export function connectedAccountBadge(state: SystemProviderState): string {
     case "not_installed":
       return "Not installed";
   }
+}
+
+function persistentHosts(hosts: readonly Host[] | undefined): Host[] {
+  return (hosts ?? []).filter((host) => host.type !== "ephemeral");
 }
 
 function accountIconProvider(
@@ -141,40 +173,66 @@ function AccountRow({
   );
 }
 
-export function ConnectedAccountsSettingsSection() {
-  const hostsQuery = useHosts();
-  const primaryHost = usePrimaryHost();
+interface HostRefresh {
+  fetching: boolean;
+  online: boolean;
+  refetch: () => void;
+}
+
+function HostAccounts({
+  catalog,
+  host,
+  onRefresh,
+  showName,
+}: {
+  catalog: readonly SystemProviderCatalogEntry[];
+  host: Host;
+  onRefresh: (id: string, refresh: HostRefresh | null) => void;
+  showName: boolean;
+}) {
+  const online = host.status === "connected";
   const statesQuery = useSystemProviderStates({
-    enabled: primaryHost !== null,
+    enabled: online,
+    hostId: host.id,
     poll: false,
-    ...(primaryHost === null ? {} : { hostId: primaryHost.id }),
   });
-  const providersQuery = useSystemProviders();
-  const catalogQuery = useSystemProviderCatalog();
+  const providersQuery = useSystemProviders({
+    enabled: online,
+    hostId: host.id,
+  });
   const providers = providersQuery.data ?? [];
-  const catalog = catalogQuery.data ?? [];
   const states = statesQuery.data?.providers;
   const rows = states === undefined ? null : connectedAccountRows(states);
-  const noHost = hostsQuery.isSuccess && primaryHost === null;
+  const failure = rows === null ? null : sharedAccountFailure(rows);
+  const refetchRef = useRef(statesQuery.refetch);
+  const refetch = useCallback(() => {
+    void refetchRef.current();
+  }, []);
+  const fetching = online && statesQuery.isFetching;
+
+  useEffect(() => {
+    refetchRef.current = statesQuery.refetch;
+    onRefresh(host.id, { fetching, online, refetch });
+    return () => onRefresh(host.id, null);
+  }, [fetching, host.id, onRefresh, online, refetch, statesQuery.refetch]);
 
   let body;
-  if (
-    hostsQuery.isPending ||
-    (primaryHost !== null && rows === null && statesQuery.isPending)
-  ) {
-    body = <p className="text-sm text-muted-foreground">Loading accounts…</p>;
-  } else if (noHost) {
+  if (!online) {
     body = (
       <p className="text-sm text-muted-foreground">
-        No machine is connected, so agent accounts can't be checked.
+        Offline. Agent accounts can't be checked.
       </p>
     );
+  } else if (rows === null && statesQuery.isPending) {
+    body = <p className="text-sm text-muted-foreground">Loading accounts…</p>;
   } else if (rows === null) {
     body = (
       <p className="text-sm text-muted-foreground">
         Couldn't load connected accounts.
       </p>
     );
+  } else if (failure !== null) {
+    body = <p className="text-sm text-muted-foreground">{failure}</p>;
   } else if (rows.length === 0) {
     body = (
       <p className="text-sm text-muted-foreground">
@@ -197,22 +255,102 @@ export function ConnectedAccountsSettingsSection() {
   }
 
   return (
+    <div role="group" aria-label={host.name} className="space-y-2">
+      {showName ? (
+        <h3 className="text-sm font-medium text-foreground">{host.name}</h3>
+      ) : null}
+      {body}
+    </div>
+  );
+}
+
+export function ConnectedAccountsSettingsSection() {
+  const hostsQuery = useHosts();
+  const catalogQuery = useSystemProviderCatalog();
+  const catalog = catalogQuery.data ?? [];
+  const hosts = persistentHosts(hostsQuery.data);
+  const [refreshes, setRefreshes] = useState<ReadonlyMap<string, HostRefresh>>(
+    () => new Map(),
+  );
+  const onRefresh = useCallback((id: string, refresh: HostRefresh | null) => {
+    setRefreshes((current) => {
+      if (refresh === null) {
+        if (!current.has(id)) return current;
+        const next = new Map(current);
+        next.delete(id);
+        return next;
+      }
+      const previous = current.get(id);
+      if (
+        previous?.fetching === refresh.fetching &&
+        previous.online === refresh.online &&
+        previous.refetch === refresh.refetch
+      ) {
+        return current;
+      }
+      const next = new Map(current);
+      next.set(id, refresh);
+      return next;
+    });
+  }, []);
+  const onlineRefreshes = [...refreshes.values()].filter(
+    (refresh) => refresh.online,
+  );
+  const machine =
+    hosts.length === 1
+      ? hosts[0]?.name
+      : hosts.length > 1
+        ? "each machine"
+        : "your machines";
+  const description = `Cursor, Claude, Codex, and the other agents signed in on ${machine}. Installed agents that are signed out are listed too.`;
+
+  let body;
+  if (hostsQuery.isPending) {
+    body = <p className="text-sm text-muted-foreground">Loading accounts…</p>;
+  } else if (hostsQuery.isError) {
+    body = (
+      <p className="text-sm text-muted-foreground">
+        Couldn't load connected accounts.
+      </p>
+    );
+  } else if (hosts.length === 0) {
+    body = (
+      <p className="text-sm text-muted-foreground">
+        No machine is connected, so agent accounts can't be checked.
+      </p>
+    );
+  } else {
+    body = (
+      <div className="space-y-4">
+        {hosts.map((host) => (
+          <HostAccounts
+            key={host.id}
+            catalog={catalog}
+            host={host}
+            onRefresh={onRefresh}
+            showName={hosts.length > 1}
+          />
+        ))}
+      </div>
+    );
+  }
+
+  return (
     <SettingsSection
       title="Connected accounts"
-      description={
-        primaryHost === null
-          ? "Cursor, Claude, Codex, and the other agents signed in on the machine that runs them. Installed agents that are signed out are listed too."
-          : `Cursor, Claude, Codex, and the other agents signed in on ${primaryHost.name}. Installed agents that are signed out are listed too.`
-      }
+      description={description}
       action={
         <Button
           type="button"
           variant="outline"
           size="sm"
-          disabled={primaryHost === null || statesQuery.isFetching}
+          disabled={
+            onlineRefreshes.length === 0 ||
+            onlineRefreshes.some((refresh) => refresh.fetching)
+          }
           aria-label="Refresh connected accounts"
           onClick={() => {
-            void statesQuery.refetch();
+            for (const refresh of onlineRefreshes) refresh.refetch();
           }}
         >
           Refresh

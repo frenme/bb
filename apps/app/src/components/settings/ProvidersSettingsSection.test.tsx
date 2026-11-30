@@ -26,12 +26,24 @@ const mocks = vi.hoisted(() => ({
   providers: [] as ProviderInfo[],
   catalog: [] as SystemProviderCatalogEntry[],
   providerStates: [] as SystemProviderState[],
+  refetchStates: vi.fn(),
   setEnabled: vi.fn(),
 }));
 
 vi.mock("@/hooks/queries/host-queries", () => ({
-  useHosts: () => ({ isPending: false, isSuccess: true, data: [] }),
-  usePrimaryHost: () => ({ id: "host_local", name: "This Mac" }),
+  useHosts: () => ({
+    isPending: false,
+    isError: false,
+    isSuccess: true,
+    data: [
+      {
+        id: "host_local",
+        name: "This Mac",
+        status: "connected",
+        type: "persistent",
+      },
+    ],
+  }),
 }));
 
 vi.mock("@/hooks/queries/system-queries", () => ({
@@ -42,7 +54,7 @@ vi.mock("@/hooks/queries/system-queries", () => ({
     isPending: false,
     isError: false,
     isFetching: false,
-    refetch: vi.fn(),
+    refetch: mocks.refetchStates,
   }),
 }));
 
