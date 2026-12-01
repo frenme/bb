@@ -7,6 +7,10 @@ import {
 } from "react";
 import type { SystemProviderCatalogEntry } from "@bb/server-contract";
 import { Button } from "@bb/shared-ui/button";
+import {
+  ConfirmDeleteDialog,
+  ConfirmDeleteDialogContent,
+} from "@bb/shared-ui/confirm-delete-dialog";
 import { COARSE_POINTER_ICON_SIZE_CLASS } from "@bb/shared-ui/coarse-pointer-sizing";
 import {
   Dialog,
@@ -51,7 +55,15 @@ interface PoolAccount {
   status: PoolStatus;
 }
 
-const PoolAccountsContext = createContext<readonly PoolAccount[]>([]);
+interface PoolList {
+  accounts: readonly PoolAccount[];
+  onRemove: (account: PoolAccount) => void;
+}
+
+const PoolAccountsContext = createContext<PoolList>({
+  accounts: [],
+  onRemove: () => undefined,
+});
 
 interface ClaudeStart {
   sessionId: string;
@@ -89,10 +101,21 @@ type AddDialog =
       pending: boolean;
     };
 
-function rpcErrorMessage(error: unknown): string {
+function rpcErrorMessage(
+  error: unknown,
+  fallback = "Couldn't add the account.",
+): string {
   return error instanceof Error && error.message.length > 0
     ? error.message
-    : "Couldn't add the account.";
+    : fallback;
+}
+
+function readRemoved(value: unknown): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { removed?: unknown }).removed === true
+  );
 }
 
 function readString(value: unknown): string | null {
@@ -253,6 +276,9 @@ export function ConnectedAccountPool({
   const [accounts, setAccounts] = useState<readonly PoolAccount[]>([]);
   const [revision, setRevision] = useState(0);
   const [dialog, setDialog] = useState<AddDialog | null>(null);
+  const [removing, setRemoving] = useState<PoolAccount | null>(null);
+  const [removePending, setRemovePending] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -468,8 +494,35 @@ export function ConnectedAccountPool({
     }
   }
 
+  function askRemove(account: PoolAccount) {
+    setRemoveError(null);
+    setRemoving(account);
+  }
+
+  async function confirmRemove(): Promise<void> {
+    if (removing === null) return;
+    const id = removing.id;
+    setRemovePending(true);
+    setRemoveError(null);
+    try {
+      const removed = readRemoved(await poolCall("account.remove", { id }));
+      if (!removed) {
+        setRemoveError("Couldn't remove the account.");
+        setRemovePending(false);
+        return;
+      }
+      setRemoving(null);
+      setRemovePending(false);
+      setRevision((current) => current + 1);
+    } catch (error) {
+      const message = rpcErrorMessage(error, "Couldn't remove the account.");
+      setRemoveError(message);
+      setRemovePending(false);
+    }
+  }
+
   return (
-    <PoolAccountsContext.Provider value={accounts}>
+    <PoolAccountsContext.Provider value={{ accounts, onRemove: askRemove }}>
       {children(
         <AddAccountMenu
           onClaude={() => void startClaude()}
@@ -501,12 +554,43 @@ export function ConnectedAccountPool({
         }
         onAddApiKey={() => void addApiKey()}
       />
+      <ConfirmDeleteDialog
+        open={removing !== null}
+        onOpenChange={(open) => {
+          if (!open && !removePending) {
+            setRemoving(null);
+            setRemoveError(null);
+          }
+        }}
+      >
+        <ConfirmDeleteDialogContent
+          title={`Remove ${removing?.label ?? "account"}?`}
+          description={
+            <>
+              This deletes the account&apos;s secret file. Threads fall back to
+              their machine login when no other pooled account is available.
+              {removeError === null ? null : (
+                <span role="alert" className="mt-2 block text-destructive-text">
+                  {removeError}
+                </span>
+              )}
+            </>
+          }
+          confirmLabel={removePending ? "Removing…" : "Remove"}
+          pending={removePending}
+          onConfirm={() => void confirmRemove()}
+          onCancel={() => {
+            setRemoving(null);
+            setRemoveError(null);
+          }}
+        />
+      </ConfirmDeleteDialog>
     </PoolAccountsContext.Provider>
   );
 }
 
 export function ConnectedAccountPoolRows() {
-  const accounts = useContext(PoolAccountsContext);
+  const { accounts, onRemove } = useContext(PoolAccountsContext);
   const catalog = useSystemProviderCatalog().data ?? [];
   if (accounts.length === 0) return null;
   return (
@@ -549,6 +633,15 @@ export function ConnectedAccountPoolRows() {
                 </div>
               </div>
               <SettingsBadge>{poolBadge(account.status)}</SettingsBadge>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label={`Remove ${account.label}`}
+                onClick={() => onRemove(account)}
+              >
+                Remove
+              </Button>
             </SettingsRow>
           );
         })}

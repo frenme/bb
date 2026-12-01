@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { Host, ProviderInfo } from "@bb/domain";
 import type { SystemProviderState } from "@bb/server-contract";
 import { makeProviderInfo } from "@bb/test-helpers/domain-fixtures";
@@ -386,6 +392,43 @@ describe("ConnectedAccountsSettingsSection", () => {
       "account-pool",
       "login.start",
       { kind: "add", label: null, priority: 100 },
+    );
+  });
+
+  it("removes an extra account with the account pool command", async () => {
+    const account = {
+      id: "22222222-2222-4222-8222-222222222222",
+      provider: "claude",
+      kind: "oauth",
+      label: "Work",
+      email: "work@example.com",
+      status: "ready",
+    };
+    let listed = true;
+    mocks.pool.mockImplementation(
+      async (_fetchImpl: unknown, _pluginId: string, method: string) => {
+        if (method === "account.list") return listed ? [account] : [];
+        if (method === "account.remove") {
+          listed = false;
+          return { removed: true };
+        }
+        return null;
+      },
+    );
+    render(<ConnectedAccountsSettingsSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Work" }));
+    expect(
+      await screen.findByRole("heading", { name: "Remove Work?" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => {
+      expect(screen.queryByText("work@example.com · Work")).toBeNull();
+    });
+    expect(mocks.pool).toHaveBeenCalledWith(
+      expect.anything(),
+      "account-pool",
+      "account.remove",
+      { id: account.id },
     );
   });
 

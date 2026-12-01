@@ -133,6 +133,7 @@ export const SETTINGS_SEARCH_INDEX: Record<
           "codex",
           "email",
           "add account",
+          "remove",
           "pool",
         ],
       },
